@@ -223,6 +223,18 @@ def sh(sb, cmd: str, timeout=None):
     )
 
 
+def nvidia_lib_dirs(sb) -> set[str] | None:
+    """The site-packages/nvidia/*/lib dirs feeding ENV_BLOCK's LD_LIBRARY_PATH.
+    marimo resolves that glob once at launch, so dirs appearing later are
+    invisible to running kernels until a restart. None if the probe fails
+    (best-effort — callers must not block a sync on it)."""
+    try:
+        r = sh(sb, "ls -d /work/venv/lib/python3*/site-packages/nvidia/*/lib 2>/dev/null || true")
+    except Exception:
+        return None
+    return {ln.strip() for ln in (r.stdout or "").splitlines() if ln.strip()}
+
+
 def run_logged(sb, name: str, script: str, timeout_s: int, poll_s: int = 10) -> None:
     """Run a script detached on the sandbox, stream its log, raise on failure."""
     inner, log = f"/tmp/{name}.sh", f"/tmp/{name}.log"
