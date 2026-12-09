@@ -389,12 +389,12 @@ def main() -> None:
     except Exception as e:
         # W&B keys authenticate against the viewer's default entity, which is
         # often not sandbox-enabled; the fix is config, not a stack trace.
-        import os
-
+        # Gate on the resolved strategy, not the env var: a rejected
+        # CWSANDBOX_API_KEY also lands on the W&B path and deserves the hint.
         if (
             type(e).__name__ == "CWSandboxAuthenticationError"
             and "entity" in str(e)
-            and not os.environ.get("CWSANDBOX_API_KEY")
+            and remote._AUTH == "wandb"
         ):
             sys.exit(
                 f"{e}\n"
