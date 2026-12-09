@@ -4,3 +4,4 @@ dist/
 .venv/
 .env
 .sandbox-state.json
+uv.lock
