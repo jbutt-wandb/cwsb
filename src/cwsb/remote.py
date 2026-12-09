@@ -43,17 +43,73 @@ def quiet_grpc_teardown_noise() -> None:
         logging.getLogger(name).addFilter(_Drop())
 
 
+# Resolved once per process — auth() is hit by every SDK call, and the
+# sandbox-key pre-flight below costs a real RPC.
+_AUTH = None
+
+
+def wandb_creds_available() -> bool:
+    """True if the SDK's W&B auth path has something to work with: WANDB_API_KEY,
+    or a `wandb login` entry in ~/.netrc for the configured W&B host."""
+    if os.environ.get("WANDB_API_KEY"):
+        return True
+    import netrc
+    from urllib.parse import urlparse
+
+    host = urlparse(os.environ.get("WANDB_BASE_URL", "https://api.wandb.ai")).netloc
+    try:
+        return netrc.netrc().authenticators(host) is not None
+    except (FileNotFoundError, netrc.NetrcParseError):
+        return False
+
+
+def sandbox_key_accepted(proj: Project) -> bool:
+    """Pre-flight CWSANDBOX_API_KEY with one cheap authenticated RPC. Only an
+    auth rejection counts as invalid — a transient platform error must not
+    silently switch identity (and billing entity) to the W&B fallback."""
+    from cwsandbox import AuthStrategy, Sandbox
+
+    try:
+        # unwrap: list returns a lazy OperationRef — the RPC only fires on .result()
+        unwrap(Sandbox.list(tags=[proj.tag], auth=AuthStrategy.COREWEAVE_API_KEY))
+        return True
+    except Exception as e:
+        if type(e).__name__ == "CWSandboxAuthenticationError":
+            return False
+        msg = str(e).lower()
+        return not ("unauthenticated" in msg or "permission denied" in msg)
+
+
 def auth(proj: Project):
+    global _AUTH
+    if _AUTH is not None:
+        return _AUTH
     from cwsandbox import AuthStrategy
 
     proj.load_dotenv()
-    if not os.environ.get("CWSANDBOX_API_KEY"):
+    # W&B creds fall back lazily inside the SDK at call time, so decide (and
+    # fail) here with one clear message instead of a traceback deep inside
+    # whichever command touched the sandbox first.
+    has_wandb = wandb_creds_available()
+    if os.environ.get("CWSANDBOX_API_KEY"):
+        # Pre-flight the key only when a W&B fallback exists; without one the
+        # real call fails with the same error and the probe buys nothing.
+        if not has_wandb or sandbox_key_accepted(proj):
+            _AUTH = AuthStrategy.COREWEAVE_API_KEY
+        else:
+            print("CWSANDBOX_API_KEY was rejected — falling back to W&B credentials.",
+                  file=sys.stderr)
+            _AUTH = AuthStrategy.WANDB
+    elif has_wandb:
+        _AUTH = AuthStrategy.WANDB
+    else:
         sys.exit(
-            "CWSANDBOX_API_KEY is not set.\n"
-            f"Put it in {proj.root}/.env (gitignored) — token with the 'Sandbox User'\n"
-            "role from https://console.coreweave.com/tokens"
+            "No sandbox credentials found. Either:\n"
+            f"  - CWSANDBOX_API_KEY in {proj.root}/.env (gitignored) — token with the\n"
+            "    'Sandbox User' role from https://console.coreweave.com/tokens\n"
+            f"  - WANDB_API_KEY in {proj.root}/.env, or `wandb login`"
         )
-    return AuthStrategy.COREWEAVE_API_KEY
+    return _AUTH
 
 
 def unwrap(obj):
