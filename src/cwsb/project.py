@@ -21,6 +21,8 @@ DEFAULTS = {
     "mount_size": "100Gi",
     "image": "python:3.12-bookworm",
     "apt_packages": [],  # ffmpeg is always installed; these are extras
+    "cpu": None,  # None = gpu/cpu preset (see Project.resources)
+    "memory": None,
 }
 
 
@@ -51,6 +53,18 @@ class Project:
     mount_size: str
     image: str
     apt_packages: list[str] = field(default_factory=list)
+    cpu: int | None = None
+    memory: str | None = None
+
+    def resources(self, gpu: bool) -> dict:
+        """Sandbox resource request: gpu/cpu preset, with explicit [tool.cwsb]
+        cpu/memory overriding whichever preset is active."""
+        r = {"cpu": "8", "memory": "32Gi", "gpu": 1} if gpu else {"cpu": "4", "memory": "8Gi"}
+        if self.cpu is not None:
+            r["cpu"] = str(self.cpu)
+        if self.memory is not None:
+            r["memory"] = self.memory
+        return r
 
     @property
     def notebooks(self) -> Path:
@@ -100,6 +114,8 @@ def load_project(root_override: str | None = None) -> Project:
         mount_size=str(cfg["mount_size"]),
         image=str(cfg["image"]),
         apt_packages=[str(p) for p in cfg.get("apt_packages", [])],
+        cpu=int(cfg["cpu"]) if cfg["cpu"] is not None else None,
+        memory=str(cfg["memory"]) if cfg["memory"] is not None else None,
     )
 
 

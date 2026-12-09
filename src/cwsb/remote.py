@@ -498,7 +498,7 @@ def create_sandbox(proj: Project, lifetime_str: str, gpu: bool, fresh: bool, sta
 
     snap_id = None if fresh else state.get("snapshot_id")
     lifetime = parse_lifetime(lifetime_str)
-    resources = {"cpu": "8", "memory": "32Gi", "gpu": 1} if gpu else {"cpu": "4", "memory": "8Gi"}
+    resources = proj.resources(gpu)
     overall_deadline = time.time() + 30 * 60  # total budget across capacity retries + recreates
 
     sb = None
