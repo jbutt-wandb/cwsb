@@ -13,7 +13,9 @@
 
 The sandbox is an implementation detail: `cwsb marimo edit` creates/reuses/heals
 it as needed. State and config are per-project (nearest pyproject.toml, like uv);
-CWSANDBOX_API_KEY auto-loads from <project>/.env.
+CWSANDBOX_API_KEY auto-loads from <project>/.env; if unset or rejected by the
+platform, W&B credentials (WANDB_API_KEY or `wandb login`) are used instead —
+set WANDB_ENTITY to a sandbox-enabled team.
 """
 
 from __future__ import annotations
@@ -382,7 +384,24 @@ def main() -> None:
     p.set_defaults(func=cmd_exec)
 
     args = ap.parse_args()
-    args.func(args)
+    try:
+        args.func(args)
+    except Exception as e:
+        # W&B keys authenticate against the viewer's default entity, which is
+        # often not sandbox-enabled; the fix is config, not a stack trace.
+        import os
+
+        if (
+            type(e).__name__ == "CWSandboxAuthenticationError"
+            and "entity" in str(e)
+            and not os.environ.get("CWSANDBOX_API_KEY")
+        ):
+            sys.exit(
+                f"{e}\n"
+                "Authenticated via W&B: your default entity may not be sandbox-enabled.\n"
+                "Set WANDB_ENTITY=<sandbox-enabled team> in <project>/.env and retry."
+            )
+        raise
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ other context.
 | Requirement | Details |
 |---|---|
 | `uv` | <https://docs.astral.sh/uv/> — the only local dependency; `cwsb` runs no compute locally |
-| `CWSANDBOX_API_KEY` | Token with the **Sandbox User** IAM role from <https://console.coreweave.com/tokens>. Put it in the project's `.env` (auto-loaded, keep it gitignored) or export it |
+| Credentials | `CWSANDBOX_API_KEY` — token with the **Sandbox User** IAM role from <https://console.coreweave.com/tokens> — **or** a W&B API key (`WANDB_API_KEY` + `WANDB_ENTITY` set to a sandbox-enabled team). Put either in the project's `.env` (auto-loaded, keep it gitignored) or export it. See [Authentication](#authentication) |
 | GPU entitlement | GPU sandboxes are private preview, entitled **per CoreWeave organization**. Unentitled orgs fail at create in <2 s with a clear error (nothing billed) — contact your account team / forge-support@coreweave.com |
 | OS | macOS/Linux tested; sandbox side is always Linux x86_64 |
 
@@ -45,7 +45,9 @@ Upgrade later with `uv tool upgrade cwsb`; remove with `uv tool uninstall cwsb`.
 
 ```sh
 mkdir my-notebooks && cd my-notebooks
-echo 'CWSANDBOX_API_KEY=...' > .env     # or export it
+echo 'CWSANDBOX_API_KEY=...' > .env     # or export it. No sandbox token? Your W&B key
+                                        # works too: WANDB_API_KEY=... plus
+                                        # WANDB_ENTITY=<sandbox-enabled team> — see Authentication
 
 cwsb init                     # scaffold: pyproject (cu128 torch pins), notebooks/hello.py,
                               # .gitignore, uv.lock. Add --vision for the VL/video stack.
@@ -97,6 +99,24 @@ at or above the current directory (like uv). Side effects are stated explicitly.
 | `image` | `python:3.12-bookworm` | Container image (needs git/gcc/curl for ML stacks) |
 | `apt_packages` | `[]` | Extra apt installs at bootstrap (ffmpeg is always installed) |
 
+## Authentication
+
+Credentials resolve once per command, in this order:
+
+1. **`CWSANDBOX_API_KEY`** (env or `<project>/.env`) — a CoreWeave token with
+   the **Sandbox User** role. If W&B credentials are also available, the key is
+   pre-flighted with one cheap RPC: a key the platform **rejects** (expired,
+   revoked, mistyped) triggers a loud warning and a fall-back to the W&B
+   credentials. Transient network errors never trigger the fall-back — a blip
+   must not silently switch identity (and billing entity).
+2. **W&B credentials** — `WANDB_API_KEY` (env or `.env`) or a prior
+   `wandb login` (`~/.netrc`). The sandbox is created under your W&B
+   **entity**, and that entity must be sandbox-enabled — your personal default
+   entity usually isn't. Set `WANDB_ENTITY=<sandbox-enabled team>` in `.env`.
+   The optional `wandb` dependency ships with `cwsb`; nothing extra to install.
+
+With neither present, every command exits immediately with setup instructions.
+
 ## Concepts — read before relying on this in anger
 
 - **Project scoping.** `cwsb` walks up from your cwd to the nearest
@@ -133,6 +153,8 @@ at or above the current directory (like uv). Side effects are stated explicitly.
 | Symptom | Cause | Fix |
 |---|---|---|
 | "no capacity … retrying" / `RESOURCE_EXHAUSTED` on create | GPU pool at capacity | `cwsb` auto-retries ~20 min with backoff; if it gives up, try later or forge-support@coreweave.com |
+| `insufficient permission to create a sandbox in entity` (W&B auth) | The W&B entity isn't sandbox-enabled — personal default entities usually aren't | Set `WANDB_ENTITY=<sandbox-enabled team>` in `.env` (cwsb prints this hint). No enabled team? forge-support@coreweave.com |
+| "CWSANDBOX_API_KEY was rejected — falling back to W&B credentials." | The sandbox key is expired/revoked/mistyped and W&B credentials were available | Working as intended; mint a fresh token at <https://console.coreweave.com/tokens> (or delete the stale key from `.env`) to silence the warning |
 | "create attempt N failed … recreating" during `edit` | Platform-side failed/wedged create (sandbox lands in `failed`, or sits in CREATING >15 min; unbilled) | Handled automatically: the dead sandbox is deleted and recreated, up to 3 attempts / ~30 min total. If all attempts fail, try later or forge-support@coreweave.com |
 | Sandbox status `failed` found later (e.g. after an interrupted run) | Same platform-side failure, discovered after the fact | `cwsb cleanup`, then `cwsb marimo edit` |
 | "status-poll blip … retrying" while waiting for RUNNING | Per-RPC `Deadline Exceeded` from the status API — the create is still progressing | Handled automatically: polling retries within the wait budget; the create is never aborted for a poll timeout |
