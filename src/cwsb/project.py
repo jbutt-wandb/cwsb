@@ -23,6 +23,7 @@ DEFAULTS = {
     "apt_packages": [],  # ffmpeg is always installed; these are extras
     "cpu": None,  # None = gpu/cpu preset (see Project.resources)
     "memory": None,
+    "marimo_autorun": False,  # true = marimo's run-on-open (auto_instantiate) default
 }
 
 
@@ -55,6 +56,7 @@ class Project:
     apt_packages: list[str] = field(default_factory=list)
     cpu: int | None = None
     memory: str | None = None
+    marimo_autorun: bool = False
 
     def resources(self, gpu: bool) -> dict:
         """Sandbox resource request: gpu/cpu preset, with explicit [tool.cwsb]
@@ -116,6 +118,7 @@ def load_project(root_override: str | None = None) -> Project:
         apt_packages=[str(p) for p in cfg.get("apt_packages", [])],
         cpu=int(cfg["cpu"]) if cfg["cpu"] is not None else None,
         memory=str(cfg["memory"]) if cfg["memory"] is not None else None,
+        marimo_autorun=bool(cfg["marimo_autorun"]),
     )
 
 
