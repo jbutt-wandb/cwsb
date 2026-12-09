@@ -245,6 +245,16 @@ def cmd_down(args) -> None:
     print("Pulling notebooks before anything destructive...")
     remote.pull_notebooks(sb, proj)
 
+    if args.no_weights:
+        # weights-only: /work/venv is self-contained and /work/uv stays (cache
+        # saves re-downloads) — only HF model weights re-fetch on next use
+        hf = (remote.sh(sb, "du -sh /work/hf 2>/dev/null | cut -f1 || true").stdout or "").strip()
+        if hf and (remote.sh(sb, "ls -A /work/hf 2>/dev/null || true").stdout or "").strip():
+            print(f"--no-weights: deleting HF cache ({hf}) — models re-download on next use...")
+            remote.sh(sb, "rm -rf /work/hf")
+        else:
+            print("--no-weights: HF cache empty — nothing to delete")
+
     size = (remote.sh(sb, "du -sh /work 2>/dev/null | cut -f1").stdout or "").strip() or "?"
     print(f"Snapshotting /work — {size} (venv + caches + notebooks + data)...")
     print("  snapshot time scales with size (~1 min at 7 GB, ~7 min at 24 GB) — not hung")
@@ -375,7 +385,10 @@ def main() -> None:
     sub.add_parser("push", help="local notebooks/*.py -> sandbox").set_defaults(func=cmd_push)
     sub.add_parser("pull", help="sandbox notebooks -> local notebooks/").set_defaults(func=cmd_pull)
     sub.add_parser("status", help="sandbox state, mode, URL + token").set_defaults(func=cmd_status)
-    sub.add_parser("down", help="pull notebooks, snapshot /work, delete sandbox").set_defaults(func=cmd_down)
+    p = sub.add_parser("down", help="pull notebooks, snapshot /work, delete sandbox")
+    p.add_argument("--no-weights", action="store_true",
+                   help="delete the HF cache (/work/hf) before snapshotting — weights re-download on next use")
+    p.set_defaults(func=cmd_down)
     sub.add_parser("cleanup", help="delete ALL of this project's sandboxes (no snapshot)").set_defaults(
         func=cmd_cleanup
     )
