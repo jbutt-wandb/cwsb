@@ -100,6 +100,7 @@ at or above the current directory (like uv). Side effects are stated explicitly.
 | `mount_size` | `"100Gi"` | Size of the `/work` snapshot mount |
 | `image` | `python:3.12-bookworm` | Container image (needs git/gcc/curl for ML stacks) |
 | `apt_packages` | `[]` | Extra apt installs at bootstrap (ffmpeg is always installed) |
+| `marimo_autorun` | `false` | `false` = opening a notebook in the editor runs nothing (see [Concepts](#concepts--read-before-relying-on-this-in-anger)). `true` restores marimo's run-on-open default. Edit mode only; `cwsb marimo run` apps always execute |
 
 ## Authentication
 
@@ -155,6 +156,17 @@ With neither present, every command exits immediately with setup instructions.
   Watch the version lag: the cu128 index numbers differently (e.g. torchcodec
   is `0.11.x+cu128` there, matched to torch 2.11, while PyPI shows 0.17) —
   loosen version floors accordingly.
+- **Opening a notebook runs nothing.** Bootstrap sets marimo's
+  `auto_instantiate = false`, so loading a notebook page (or reloading it after
+  `cwsb marimo restart`) never executes the cell graph — on a GPU notebook,
+  run-on-open can mean a multi-GB model load as a page-load side effect. Press
+  run once: running a cell executes only its not-yet-run ancestors, so
+  expensive unrelated branches stay cold. Set `marimo_autorun = true` in
+  `[tool.cwsb]` to restore marimo's default; either way `cwsb marimo run`
+  (app mode) always executes. Applies to every sandbox created after this —
+  the config lives outside `/work`, so bootstrap rewrites it on each create,
+  snapshot restores included; only a sandbox already running keeps the old
+  behavior until recreated.
 - **marimo's in-editor package installer is ephemeral.** It bypasses the
   lockfile; the next sync reverts it, and an unpinned banner install can drag
   torch onto an incompatible CUDA build. `cwsb uv add` is the only install

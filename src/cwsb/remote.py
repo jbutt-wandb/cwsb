@@ -292,6 +292,14 @@ def run_logged(sb, name: str, script: str, timeout_s: int, poll_s: int = 10) -> 
 
 def bootstrap_script(proj: Project) -> str:
     apt = " ".join(["ffmpeg", *proj.apt_packages])
+    # $HOME lives on the container layer, so this config is rewritten by every
+    # bootstrap (create, snapshot restore, hollow re-bootstrap). auto_instantiate
+    # off = opening a notebook in the editor runs nothing (a reopen must never
+    # re-trigger a multi-GB model load); edit-mode only — `marimo run` always
+    # instantiates. [tool.cwsb] marimo_autorun = true restores marimo's default.
+    marimo_toml = '[package_management]\\nmanager = "uv"\\n'
+    if not proj.marimo_autorun:
+        marimo_toml += '\\n[runtime]\\nauto_instantiate = false\\n'
     return f"""{ENV_BLOCK}
 # apt packages live in the container layer (NOT snapshotted) — reinstall per sandbox.
 need=""
@@ -310,7 +318,7 @@ cd /work/project
 echo "syncing environment (first run downloads the stack; snapshot restores are seconds)..."
 uv sync --locked
 mkdir -p "$HOME/.config/marimo"
-printf '[package_management]\\nmanager = "uv"\\n' > "$HOME/.config/marimo/marimo.toml"
+printf '{marimo_toml}' > "$HOME/.config/marimo/marimo.toml"
 echo "bootstrap complete"
 """
 
