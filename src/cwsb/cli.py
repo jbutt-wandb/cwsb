@@ -123,7 +123,7 @@ def cmd_marimo_restart(args) -> None:
     sb = remote.get_sandbox(proj, state)
     print("restarting marimo (open sessions will prompt to reconnect — refresh the page)...")
     remote.start_marimo(sb, proj, state.get("server_mode") or "edit",
-                        state.get("app_file"), bool(state.get("public")))
+                        state.get("app_file"), bool(state.get("public")), state.get("url"))
     remote.print_access(state)
 
 
