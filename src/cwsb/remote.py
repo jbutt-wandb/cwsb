@@ -10,6 +10,7 @@ import secrets
 import sys
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from .project import MOUNT, Project, parse_lifetime
 
@@ -302,7 +303,8 @@ echo "bootstrap complete"
 """
 
 
-def marimo_launch_script(proj: Project, mode: str, app_file: str | None, public: bool) -> str:
+def marimo_launch_script(proj: Project, mode: str, app_file: str | None, public: bool,
+                         url: str | None = None) -> str:
     """mode: 'edit' (whole notebooks dir, token auth) or 'run' (one app file).
     NB: no pkill — this whole script is one bash -c argv, so any pattern matching
     'marimo' also matches our own parent shell. Restarts kill by PID file."""
@@ -311,10 +313,13 @@ def marimo_launch_script(proj: Project, mode: str, app_file: str | None, public:
     else:
         tok = "--no-token" if public else '--token --token-password "$MARIMO_TOKEN"'
         cmd = f"/work/venv/bin/marimo run /work/notebooks/{app_file} {tok}"
+    # marimo >= 0.26 rejects kernel WebSockets from non-allowlisted origins.
+    # No URL yet (stale state) -> '*': safe, the token still gates access.
+    origin = f"{urlsplit(url).scheme}://{urlsplit(url).netloc}" if url else "*"
     return f"""{ENV_BLOCK}
 nohup {cmd} \\
     --host 0.0.0.0 --port {proj.port} --headless \\
-    --skip-update-check \\
+    --skip-update-check --allow-origins '{origin}' \\
     > /tmp/marimo.log 2>&1 &
 echo $! > /tmp/marimo.pid
 echo "marimo pid $(cat /tmp/marimo.pid)"
@@ -332,9 +337,9 @@ def probe_marimo(sb, proj: Project) -> bool:
 
 
 def start_marimo(sb, proj: Project, mode: str = "edit", app_file: str | None = None,
-                 public: bool = False) -> None:
+                 public: bool = False, url: str | None = None) -> None:
     stop_marimo(sb)
-    sh(sb, marimo_launch_script(proj, mode, app_file, public))
+    sh(sb, marimo_launch_script(proj, mode, app_file, public, url))
     print("  waiting for marimo to answer...")
     for _ in range(60):
         if probe_marimo(sb, proj):
@@ -621,12 +626,18 @@ def ensure_up(proj: Project, lifetime: str | None, gpu: bool | None, fresh: bool
             sys.exit("--fresh requires no running sandbox — `cwsb down` (or `cwsb cleanup`) first.")
         push_notebooks(sb, proj)
 
+    # Resolve the public URL before launching marimo — its origin must be in
+    # --allow-origins or 0.26+ rejects the kernel WebSocket.
+    if not state.get("url"):
+        state["url"] = service_url(sb, proj)
+        proj.save_state(state)
+
     mode_changed = state.get("server_mode") != mode or (mode == "run" and state.get("app_file") != app_file)
     if created or mode_changed or not probe_marimo(sb, proj):
         verb = "starting" if created else "restarting"
         print(f"  {verb} marimo ({mode}{' ' + app_file if app_file else ''})...")
         try:
-            start_marimo(sb, proj, mode, app_file, public)
+            start_marimo(sb, proj, mode, app_file, public, state["url"])
         except Exception:
             if created:
                 print("\n--- marimo launch failed; sandbox left RUNNING for debugging ---")
@@ -635,8 +646,5 @@ def ensure_up(proj: Project, lifetime: str | None, gpu: bool | None, fresh: bool
         state["server_mode"] = mode
         state["app_file"] = app_file
         state["public"] = public
-
-    if not state.get("url"):
-        state["url"] = service_url(sb, proj)
     proj.save_state(state)
     return sb, state
