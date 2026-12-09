@@ -82,7 +82,7 @@ at or above the current directory (like uv). Side effects are stated explicitly.
 | `cwsb files get <remote…> [--to .]` | Download files from the sandbox | Overwrites same-named local files |
 | `cwsb push` / `cwsb pull` | Sync `notebooks/*.py` local → sandbox / sandbox → local (top-level `.py` only) | Push favors local copies; pull skips unchanged files |
 | `cwsb status` | Project, sandbox state, mode, snapshot id, URL + access token | None (read-only) |
-| `cwsb down` | Pull notebooks → snapshot `/work` (prints size + ETA; retries flaky snapshot RPCs 5×) → delete the sandbox → GC the previous snapshot | **Stops billing.** The snapshot (paid storage) is the restore point for the next `edit` |
+| `cwsb down [--no-weights]` | Pull notebooks → snapshot `/work` (prints size + ETA; retries flaky snapshot RPCs 5×) → delete the sandbox → GC the previous snapshot. `--no-weights` deletes the HF cache (`/work/hf`) first | **Stops billing.** The snapshot (paid storage) is the restore point for the next `edit`. With `--no-weights`, model weights re-download on next use |
 | `cwsb cleanup` | Delete ALL sandboxes carrying this project's tag — no pull, no snapshot | **Destroys un-pulled/un-snapshotted work.** Recovery tool for wedged/failed creates and orphans |
 | `cwsb exec -- <cmd>` | Run a shell command on the sandbox with the full env (venv on PATH, HF_HOME, LD_LIBRARY_PATH) | Whatever the command does |
 | `--project <dir>` (global) | Anchor to an explicit project directory instead of walking up from cwd | — |
@@ -162,7 +162,7 @@ With neither present, every command exits immediately with setup instructions.
 | Notebook shows errors that don't match reality ("Reconnected" banner; traceback cites code not on disk) | marimo resurrects cached session outputs; kernels also go stale when the venv changes under them | `cwsb marimo restart` + hard-refresh the page; stubborn ghosts: `cwsb exec -- rm -rf /work/notebooks/__marimo__/session` first |
 | `ImportError: libcudnn.so.9` or other missing nvidia libs after mixed installs | cu12/cu13 nvidia wheels share install dirs and clobber each other's files on uninstall | `cwsb exec -- "cd /work/project && uv sync --locked --reinstall"` (seconds, from warm cache) |
 | torchcodec `OSError: Could not load this library` | Needs the cu128 build + apt ffmpeg + NVIDIA lib path, all three | All baked in (`init` pins, bootstrap installs ffmpeg, env block exports the lib path). From a bare shell, run via `cwsb exec` so the env applies |
-| Snapshot phase of `down` takes minutes | Snapshot time scales with `/work` payload (torch stack + model weights add up) | Normal — `down` prints the size and an ETA (~1 min at 7 GB, ~7 min at 24 GB) |
+| Snapshot phase of `down` takes minutes | Snapshot time scales with `/work` payload (torch stack + model weights add up) | Normal — `down` prints the size and an ETA (~1 min at 7 GB, ~7 min at 24 GB); `down --no-weights` drops the HF cache first to keep snapshots small when you've pulled big checkpoints |
 | `uv sync` log says `Removed virtual environment … Creating …` on a restored sandbox | Image Python micro-version drift invalidates the venv | Normal — reinstalls everything from the `/work` cache in ~2 s |
 | gRPC `UsageError: Channel is closed.` traceback after a command | SDK async teardown noise | Filtered by `cwsb`; ignore any variant that leaks |
 | uv warning about `VIRTUAL_ENV` not matching | An active venv vs. the project | Harmless; `cwsb` strips it for inner uv calls |
