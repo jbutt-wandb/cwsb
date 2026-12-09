@@ -48,7 +48,7 @@ __pycache__/
 .venv/
 """
 
-_HELLO_GPU = '''\
+_TEMPLATE_GPU = '''\
 import marimo
 
 __generated_with = "0.25.2"
@@ -99,9 +99,55 @@ def _(cuda, torch):
         result = None
     result
     return
+
+
+@app.cell
+def _(mo):
+    mo.md(
+        """
+        ## Your files: the `/work` layout
+
+        Only **`/work`** survives `cwsb down` (it's what gets snapshotted) —
+        everything else is wiped when the sandbox is deleted.
+
+        - `/work/data` — your uploads (`cwsb files add <path>`)
+        - `/work/hf` — Hugging Face model cache (models land here once)
+        - `/work/notebooks` — synced with local `notebooks/` (the FILES
+          sidebar only shows this directory)
+        - `/work/project` — `pyproject.toml` + `uv.lock`
+
+        The browser below sees all of `/work`. `data_browser.value` updates
+        reactively — downstream cells can consume the selection (e.g.
+        `data_browser.value[0].path`).
+        """
+    )
+    return
+
+
+@app.cell
+def _(mo):
+    data_browser = mo.ui.file_browser(initial_path="/work", selection_mode="file")
+    data_browser
+    return (data_browser,)
+
+
+@app.cell
+def _(data_browser, mo):
+    # Preview the selected file: images via mo.image, video via mo.video.
+    _path = str(data_browser.value[0].path) if data_browser.value else None
+    if _path is None:
+        _preview = mo.md("*Select a file above to preview it here.*")
+    elif _path.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp")):
+        _preview = mo.image(_path)
+    elif _path.lower().endswith((".mp4", ".webm", ".mov")):
+        _preview = mo.video(_path)
+    else:
+        _preview = mo.md(f"`{_path}` — not an image/video; read it by absolute path.")
+    _preview
+    return
 '''
 
-_HELLO_CPU = '''\
+_TEMPLATE_CPU = '''\
 import marimo
 
 __generated_with = "0.25.2"
@@ -132,6 +178,51 @@ def _():
     import numpy as np
 
     np.arange(10).sum()
+    return
+
+
+@app.cell
+def _(mo):
+    mo.md(
+        """
+        ## Your files: the `/work` layout
+
+        Only **`/work`** survives `cwsb down` (it's what gets snapshotted) —
+        everything else is wiped when the sandbox is deleted.
+
+        - `/work/data` — your uploads (`cwsb files add <path>`)
+        - `/work/notebooks` — synced with local `notebooks/` (the FILES
+          sidebar only shows this directory)
+        - `/work/project` — `pyproject.toml` + `uv.lock`
+
+        The browser below sees all of `/work`. `data_browser.value` updates
+        reactively — downstream cells can consume the selection (e.g.
+        `data_browser.value[0].path`).
+        """
+    )
+    return
+
+
+@app.cell
+def _(mo):
+    data_browser = mo.ui.file_browser(initial_path="/work", selection_mode="file")
+    data_browser
+    return (data_browser,)
+
+
+@app.cell
+def _(data_browser, mo):
+    # Preview the selected file: images via mo.image, video via mo.video.
+    _path = str(data_browser.value[0].path) if data_browser.value else None
+    if _path is None:
+        _preview = mo.md("*Select a file above to preview it here.*")
+    elif _path.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp")):
+        _preview = mo.image(_path)
+    elif _path.lower().endswith((".mp4", ".webm", ".mov")):
+        _preview = mo.video(_path)
+    else:
+        _preview = mo.md(f"`{_path}` — not an image/video; read it by absolute path.")
+    _preview
     return
 '''
 
@@ -195,11 +286,11 @@ def cmd_init(args) -> None:
         gi.write_text(_GITIGNORE)
     nb = root / "notebooks"
     nb.mkdir(exist_ok=True)
-    hello = nb / "hello.py"
-    if not hello.exists():
-        hello.write_text(_HELLO_CPU if cpu else _HELLO_GPU)
+    template = nb / "template.py"
+    if not template.exists():
+        template.write_text(_TEMPLATE_CPU if cpu else _TEMPLATE_GPU)
 
-    print(f"scaffolded {py.name}, .gitignore, notebooks/hello.py ({'CPU' if cpu else 'GPU'}"
+    print(f"scaffolded {py.name}, .gitignore, notebooks/template.py ({'CPU' if cpu else 'GPU'}"
           f"{' + vision' if args.vision else ''} preset)")
     print("locking (resolves linux wheels — nothing installs locally)...")
     r = subprocess.run(["uv", "lock"], cwd=root, env=uv_env())
