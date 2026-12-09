@@ -95,6 +95,8 @@ at or above the current directory (like uv). Side effects are stated explicitly.
 | `lifetime` | `"8h"` | Hard lifetime cap per sandbox (`90m`, `2d`, max 30 d). Fixed at creation, **cannot be extended** |
 | `tag` | `cwsb-marimo-<dir>-<user>` | Sandbox tag; `cleanup` reaps only this tag. Set explicitly to adopt an existing sandbox/snapshot lineage |
 | `port` | `2718` | marimo port behind the HTTPS endpoint |
+| `cpu` | preset | CPU cores. Unset uses the preset for the active mode: `8` (GPU) / `4` (CPU-only). An explicit value overrides whichever preset applies |
+| `memory` | preset | CPU RAM (e.g. `"64Gi"`). Unset uses the preset: `"32Gi"` (GPU) / `"8Gi"` (CPU-only); an explicit value overrides either. This is host RAM, not GPU memory — raise it (or stream weights to the GPU, see [Concepts](#concepts--read-before-relying-on-this-in-anger)) before loading big checkpoints |
 | `mount_size` | `"100Gi"` | Size of the `/work` snapshot mount |
 | `image` | `python:3.12-bookworm` | Container image (needs git/gcc/curl for ML stacks) |
 | `apt_packages` | `[]` | Extra apt installs at bootstrap (ffmpeg is always installed) |
@@ -129,6 +131,16 @@ With neither present, every command exits immediately with setup instructions.
   the sandbox (bootstrap reinstalls apt deps each boot). `cwsb down` takes the
   snapshot; **lifetime-cap expiry does NOT** — it deletes the sandbox with no
   pull and no snapshot, losing everything since your last `down`/`pull`.
+- **CPU RAM is small next to the GPU — stream big checkpoints.** The default
+  GPU sandbox has 32 Gi of host RAM against 80–96 GB of GPU memory, and
+  `from_pretrained` without placement stages weights in CPU RAM first (worse,
+  upcast to float32). Pass `dtype="auto", device_map={"": 0}` so weights stream
+  straight to the GPU — at the default RAM that's the difference between a
+  clean load and an OOM that first kills the kernel, then can take the whole
+  VM down; the platform recreates it with an **empty `/work`**, losing
+  everything since your last `down` (venv, notebooks, HF cache). For genuinely
+  RAM-hungry work raise `memory` in `[tool.cwsb]`; big HF caches may also need
+  `mount_size` above its 100Gi default.
 - **URL and token rotate every session.** Each created sandbox gets a fresh
   internet-reachable HTTPS URL; marimo's access token is the only auth. Treat
   the tokenized URL as a password. `cwsb status` reprints it.
@@ -161,6 +173,7 @@ With neither present, every command exits immediately with setup instructions.
 | "transient connection issue … retrying" (`failed to connect` / `tcp handshaker shutdown`) | gRPC data-plane blip; self-heals in ~30–60 s, the sandbox keeps running | Handled automatically: commands retry (3×); `down` is maximally stubborn (~5 min) and warns loudly if it still can't reach the sandbox — **re-run `cwsb down`**, it may still be billing |
 | Notebook hangs at "Starting kernel…" then "kernel not found"; marimo log says `Rejected WebSocket connection from origin … pass it to --allow-origins` | marimo ≥ 0.26 refuses kernel WebSockets from origins not allow-listed at launch; the public HTTPS endpoint is such an origin | `cwsb` passes `--allow-origins <public origin>` on every launch; a sandbox started by an older `cwsb` just needs `cwsb marimo restart` |
 | After `cwsb marimo restart`, open tabs land on marimo's login page | Restart rotates marimo's session cookie (the token itself is unchanged) | Re-visit the `?access_token=` URL that `restart` prints |
+| Kernel killed: "ran out of memory … Peak memory: 32768 MiB" — worst case the VM dies too and comes back with an **empty `/work`** | A big allocation (typically a checkpoint staged — often float32-upcast — in CPU RAM) hit the sandbox's RAM limit | Load with `dtype="auto", device_map={"": 0}` so weights stream to the GPU, and/or raise `memory` in `[tool.cwsb]` (see [Concepts](#concepts--read-before-relying-on-this-in-anger)) |
 | Notebook shows errors that don't match reality ("Reconnected" banner; traceback cites code not on disk) | marimo resurrects cached session outputs; kernels also go stale when the venv changes under them | `cwsb marimo restart` + hard-refresh the page; stubborn ghosts: `cwsb exec -- rm -rf /work/notebooks/__marimo__/session` first |
 | `ImportError: libcudnn.so.9` or other missing nvidia libs after mixed installs | cu12/cu13 nvidia wheels share install dirs and clobber each other's files on uninstall | `cwsb exec -- "cd /work/project && uv sync --locked --reinstall"` (seconds, from warm cache) |
 | torchcodec `OSError: Could not load this library` | Needs the cu128 build + apt ffmpeg + NVIDIA lib path, all three | All baked in (`init` pins, bootstrap installs ffmpeg, env block exports the lib path). From a bare shell, run via `cwsb exec` so the env applies |
