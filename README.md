@@ -49,7 +49,7 @@ echo 'CWSANDBOX_API_KEY=...' > .env     # or export it. No sandbox token? Your W
                                         # works too: WANDB_API_KEY=... plus
                                         # WANDB_ENTITY=<sandbox-enabled team> — see Authentication
 
-cwsb init                     # scaffold: pyproject (cu128 torch pins), notebooks/hello.py,
+cwsb init                     # scaffold: pyproject (cu128 torch pins), notebooks/template.py,
                               # .gitignore, uv.lock. Add --vision for the VL/video stack.
 
 cwsb marimo edit              # creates a GPU sandbox (~1-2 min first boot), starts marimo,
@@ -64,6 +64,13 @@ cwsb down                     # pull notebooks home, snapshot /work, DELETE the 
                               # Billing stops. Next `edit` restores everything in minutes.
 ```
 
+`notebooks/template.py` contains ready-to-run cells for common sandbox tasks —
+GPU smoke test, browsing `/work` data with a reactive file browser, displaying
+media from `/work/data` — copy cells from it rather than writing from scratch.
+Because it's scaffolded by the installed `cwsb`, it's always-in-sync
+documentation of working idioms, which is especially useful when a coding agent
+is driving the sandbox.
+
 ## Command reference
 
 Every command is per-project: `cwsb` anchors to the nearest `pyproject.toml`
@@ -71,7 +78,7 @@ at or above the current directory (like uv). Side effects are stated explicitly.
 
 | Command | What it does | Side effects |
 |---|---|---|
-| `cwsb init [--vision] [--cpu]` | Scaffold a sandbox-ready project in the cwd and run `uv lock`. `--vision` adds transformers/torchvision/torchcodec/av; `--cpu` makes a torch-free, cheaper preset | Writes `pyproject.toml`, `.gitignore`, `notebooks/hello.py`, `uv.lock`. Refuses if `pyproject.toml` exists (prints adoption steps instead) |
+| `cwsb init [--vision] [--cpu]` | Scaffold a sandbox-ready project in the cwd and run `uv lock`. `--vision` adds transformers/torchvision/torchcodec/av; `--cpu` makes a torch-free, cheaper preset | Writes `pyproject.toml`, `.gitignore`, `notebooks/template.py`, `uv.lock`. Refuses if `pyproject.toml` exists (prints adoption steps instead) |
 | `cwsb marimo edit [nb.py] [--gpu\|--cpu] [--lifetime 8h] [--fresh] [--no-browser]` | Ensure a sandbox exists (create, restore snapshot, or reuse the running one), push `notebooks/*.py`, ensure marimo is serving, open the browser (deep-linked if `nb.py` given; file is created if missing) | **Creates a billed sandbox** if none is running (billing runs until `down`/`cleanup`/lifetime cap). `--fresh` ignores the saved snapshot. Push overwrites remote notebook copies with local ones |
 | `cwsb marimo new [nb.py]` | Create a new local notebook and open it | Same as `edit` |
 | `cwsb marimo run <nb.py> [--public]` | Serve a notebook as a read-only app. Token-protected by default; `--public` disables auth on an internet-reachable URL (prints a loud warning) | Restarts the marimo server (edit and run share one port); `edit` switches back |
