@@ -9,7 +9,7 @@
   cwsb files add <path...> [--to dir]   upload files (default /work/data/)
   cwsb files get <remote...> [--to dir] download files
   cwsb push | cwsb pull                   sync notebooks/ <-> sandbox
-  cwsb status | cwsb down | cwsb cleanup | cwsb exec -- <cmd>
+  cwsb status | cwsb down [--no-weights] | cwsb cleanup | cwsb exec -- <cmd>
 
 The sandbox is an implementation detail: `cwsb marimo edit` creates/reuses/heals
 it as needed. State and config are per-project (nearest pyproject.toml, like uv);
