@@ -151,8 +151,27 @@ def cmd_uv(args) -> None:
         print("no running sandbox reachable — lockfile updated; it syncs on the next `cwsb marimo edit`.")
         return
     print("  syncing sandbox venv...")
+    before = remote.nvidia_lib_dirs(sb)
     remote.remote_sync(sb, proj)
-    print("done — new packages are importable in running notebooks (re-run the cell).")
+    after = remote.nvidia_lib_dirs(sb) if before is not None else None
+    new = sorted(after - before) if after is not None else []
+    if not new:
+        print("done — new packages are importable in running notebooks (re-run the cell).")
+        return
+    names = ", ".join(f"nvidia/{d.split('/')[-2]}" for d in new)
+    if getattr(args, "restart", False):
+        print(f"  new native CUDA libraries ({names}) — restarting marimo to load them...")
+        remote.start_marimo(sb, proj, state.get("server_mode") or "edit",
+                            state.get("app_file"), bool(state.get("public")), state.get("url"))
+        remote.print_access(state)
+        print("done — the restart rotated the session cookie; reopen notebooks via the URL above.")
+    else:
+        print(
+            f"done — native CUDA libraries were added ({names}): run `cwsb marimo restart`\n"
+            "to make them loadable in kernels (open notebooks reconnect at the same URL;\n"
+            "the restart rotates the session cookie, so reopen via the ?access_token= URL\n"
+            "from `cwsb status`)."
+        )
 
 
 def cmd_files_add(args) -> None:
@@ -363,13 +382,18 @@ def main() -> None:
 
     pu = sub.add_parser("uv", help="manage sandbox libraries with uv semantics")
     usub = pu.add_subparsers(dest="uv_verb", required=True)
+    restart_help = "restart marimo after sync if new native CUDA libraries appeared (kernels can't load them otherwise)"
     p = usub.add_parser("add", help="add packages: lock locally, sync sandbox venv")
     p.add_argument("packages", nargs="+")
+    p.add_argument("--restart", action="store_true", help=restart_help)
     p.set_defaults(func=cmd_uv)
     p = usub.add_parser("remove", help="remove packages")
     p.add_argument("packages", nargs="+")
+    p.add_argument("--restart", action="store_true", help=restart_help)
     p.set_defaults(func=cmd_uv)
-    usub.add_parser("sync", help="re-lock if pyproject changed + sync sandbox").set_defaults(func=cmd_uv)
+    p = usub.add_parser("sync", help="re-lock if pyproject changed + sync sandbox")
+    p.add_argument("--restart", action="store_true", help=restart_help)
+    p.set_defaults(func=cmd_uv)
 
     pf = sub.add_parser("files", help="move files to/from the sandbox")
     fsub = pf.add_subparsers(dest="files_command", required=True)
