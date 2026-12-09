@@ -617,6 +617,7 @@ def ensure_up(proj: Project, lifetime: str | None, gpu: bool | None, fresh: bool
         state.pop("url", None)
         sb = None
 
+    hollow = False
     if sb is None:
         sb = create_sandbox(proj, lifetime or proj.lifetime,
                             proj.gpu if gpu is None else gpu, fresh, state)
@@ -624,7 +625,22 @@ def ensure_up(proj: Project, lifetime: str | None, gpu: bool | None, fresh: bool
     else:
         if fresh:
             sys.exit("--fresh requires no running sandbox — `cwsb down` (or `cwsb cleanup`) first.")
-        push_notebooks(sb, proj)
+        # A platform VM restart (observed under kernel OOM, once idle) comes back
+        # RUNNING but hollow: /work and /tmp wiped, control plane clean (same
+        # started_at, restart_count=0; only exec_stats reset). The venv is the tell.
+        hollow = (sh(sb, "test -x /work/venv/bin/marimo && echo ok || true").stdout or "").strip() != "ok"
+        if hollow:
+            print(
+                "\n  !!! The platform restarted this sandbox and wiped /work.\n"
+                "  !!! Everything since your last `cwsb down` snapshot is GONE — the\n"
+                "  !!! snapshot only mounts at create, so a live restart loses it.\n"
+                "  !!! Only `cwsb down` snapshots protect /work.\n"
+                "  re-bootstrapping from local files...")
+            push_project_files(sb, proj)
+            run_logged(sb, "bootstrap", bootstrap_script(proj), timeout_s=1500)
+        pushed = push_notebooks(sb, proj)
+        if hollow:
+            print(f"  re-pushed notebooks: {', '.join(pushed) or '(none)'}")
 
     # Resolve the public URL before launching marimo — its origin must be in
     # --allow-origins or 0.26+ rejects the kernel WebSocket.
@@ -633,7 +649,7 @@ def ensure_up(proj: Project, lifetime: str | None, gpu: bool | None, fresh: bool
         proj.save_state(state)
 
     mode_changed = state.get("server_mode") != mode or (mode == "run" and state.get("app_file") != app_file)
-    if created or mode_changed or not probe_marimo(sb, proj):
+    if created or hollow or mode_changed or not probe_marimo(sb, proj):
         verb = "starting" if created else "restarting"
         print(f"  {verb} marimo ({mode}{' ' + app_file if app_file else ''})...")
         try:
